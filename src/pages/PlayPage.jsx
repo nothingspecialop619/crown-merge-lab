@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { RotateCcw, Undo2, Trophy, Clock } from 'lucide-react';
+import { RotateCcw, Undo2, Trophy, Clock, Maximize2, Minimize2 } from 'lucide-react';
 
 const STYLES = {
   0: 'bg-lab/80 text-transparent border-rim/50',
@@ -83,7 +83,23 @@ export function PlayPage() {
   const [best, setBest] = useState(() => Number(localStorage.getItem(bestKey) || 0));
   const [timeLeft, setTimeLeft] = useState(60);
   const [over, setOver] = useState(false);
+  const [isFs, setIsFs] = useState(false);
   const touchRef = useRef(null);
+  const shellRef = useRef(null);
+
+  const toggleFs = useCallback(() => {
+    try {
+      const el = shellRef.current;
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (el && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const fn = () => setIsFs(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', fn);
+    return () => document.removeEventListener('fullscreenchange', fn);
+  }, []);
 
   useEffect(() => {
     setGrid(makeGrid(size));
@@ -116,62 +132,86 @@ export function PlayPage() {
 
   useEffect(() => {
     const onK = (e) => {
-      const m = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' };
+      if (e.code === 'KeyF') toggleFs();
+      const m = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
       if (m[e.code]) { e.preventDefault(); move(m[e.code]); }
+      else if (e.code === 'KeyW') { e.preventDefault(); if (prev) { setGrid(prev.grid); setScore(prev.score); setPrev(null); } }
+      else if (e.code === 'KeyR') { restart(); }
     };
     window.addEventListener('keydown', onK, { passive: false });
     return () => window.removeEventListener('keydown', onK);
-  }, [move]);
+  }, [move, prev, toggleFs]);
 
   const restart = () => { setGrid(makeGrid(size)); setPrev(null); setScore(0); setTimeLeft(60); setOver(false); };
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-8 space-y-5">
-      <div className="flex flex-wrap justify-between items-center gap-3">
+    <div
+      ref={shellRef}
+      className={
+        isFs
+          ? 'fixed inset-0 z-50 bg-lab flex flex-col p-4 gap-4 items-center justify-center overflow-hidden'
+          : 'mx-auto max-w-4xl px-4 py-8 space-y-5'
+      }
+    >
+      <div className="w-full flex flex-wrap justify-between items-center gap-3">
         <div className="flex gap-1.5 rounded-xl border border-rim bg-panel p-1">
           {[['classic', '4×4'], ['master', '5×5'], ['blitz', '60s Blitz']].map(([id, lbl]) => (
             <button key={id} type="button" onClick={() => setParams({ mode: id })} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === id ? 'bg-mint/20 text-emerald-200 border border-mint/40' : 'text-slate-400'}`}>{lbl}</button>
           ))}
         </div>
-        <div className="flex gap-2 text-xs font-bold">
+        <div className="flex gap-2 text-xs font-bold items-center">
           {mode === 'blitz' && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-950/60 border border-amber-400/40 px-2.5 py-1.5 text-amber-200"><Clock className="w-3.5 h-3.5" /> {timeLeft}s</span>
           )}
           <span className="rounded-lg bg-panel border border-rim px-3 py-1.5 text-white">Score {score}</span>
           <span className="rounded-lg bg-emerald-950/60 border border-mint/40 px-3 py-1.5 text-emerald-300">Best {best}</span>
+          <button type="button" onClick={toggleFs} className="rounded-lg border border-rim bg-panel p-2 text-emerald-200" aria-label="Fullscreen">
+            {isFs ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 
-      <div
-        className="relative mx-auto max-w-[460px] aspect-square rounded-3xl border-2 border-rim bg-panel p-3 grid gap-2 select-none touch-none"
-        style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
-        onTouchStart={(e) => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
-        onTouchEnd={(e) => {
-          if (!touchRef.current) return;
-          const dx = e.changedTouches[0].clientX - touchRef.current.x;
-          const dy = e.changedTouches[0].clientY - touchRef.current.y;
-          touchRef.current = null;
-          if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
-          move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
-        }}
-      >
-        {grid.flat().map((v, i) => (
-          <div key={i} className={`rounded-xl border flex items-center justify-center cm-title font-extrabold transition-all ${size === 5 ? 'text-xl sm:text-2xl' : v >= 1024 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'} ${STYLES[v] || STYLES[2048]}`}>
-            {v > 0 ? v : ''}
-          </div>
-        ))}
-        {over && (
-          <div className="absolute inset-0 rounded-[22px] bg-lab/85 backdrop-blur-sm flex flex-col items-center justify-center gap-4 text-center p-6">
-            <Trophy className="w-12 h-12 text-goldt" />
-            <div className="cm-title text-2xl font-bold cm-grad">{mode === 'blitz' ? "Time's Up!" : 'No Moves Left'} — {score}</div>
-            <button type="button" onClick={restart} className="cm-btn text-sm"><RotateCcw className="w-4 h-4" /> Play Again</button>
-          </div>
-        )}
-      </div>
+      <div className="w-full flex flex-col md:flex-row items-center md:items-stretch justify-center gap-5">
+        <div
+          className={`relative aspect-square rounded-3xl border-2 border-rim bg-panel p-3 grid gap-2 select-none touch-none ${isFs ? 'w-[min(78vh,85vw)]' : 'w-full max-w-[460px]'}`}
+          style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
+          onTouchStart={(e) => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+          onTouchEnd={(e) => {
+            if (!touchRef.current) return;
+            const dx = e.changedTouches[0].clientX - touchRef.current.x;
+            const dy = e.changedTouches[0].clientY - touchRef.current.y;
+            touchRef.current = null;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
+            move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+          }}
+        >
+          {grid.flat().map((v, i) => (
+            <div key={i} className={`rounded-xl border flex items-center justify-center cm-title font-extrabold transition-all ${size === 5 ? 'text-xl sm:text-2xl' : v >= 1024 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'} ${STYLES[v] || STYLES[2048]}`}>
+              {v > 0 ? v : ''}
+            </div>
+          ))}
+          {over && (
+            <div className="absolute inset-0 rounded-[22px] bg-lab/85 backdrop-blur-sm flex flex-col items-center justify-center gap-4 text-center p-6">
+              <Trophy className="w-12 h-12 text-goldt" />
+              <div className="cm-title text-2xl font-bold cm-grad">{mode === 'blitz' ? "Time's Up!" : 'No Moves Left'} — {score}</div>
+              <button type="button" onClick={restart} className="cm-btn text-sm"><RotateCcw className="w-4 h-4" /> Play Again</button>
+            </div>
+          )}
+        </div>
 
-      <div className="flex justify-center gap-3">
-        <button type="button" disabled={!prev} onClick={() => { setGrid(prev.grid); setScore(prev.score); setPrev(null); }} className="cm-ghost text-xs py-2 px-4 disabled:opacity-40"><Undo2 className="w-3.5 h-3.5" /> Undo</button>
-        <button type="button" onClick={restart} className="cm-btn text-xs py-2 px-5"><RotateCcw className="w-3.5 h-3.5" /> Restart</button>
+        {/* Side Controls Panel */}
+        <aside className="rounded-2xl border border-rim bg-panel p-4 w-full md:w-48 shrink-0 flex flex-row md:flex-col justify-between gap-3">
+          <div className="flex flex-row md:flex-col gap-2 w-full">
+            <button type="button" disabled={!prev} onClick={() => { setGrid(prev.grid); setScore(prev.score); setPrev(null); }} className="cm-ghost text-xs py-2.5 px-4 disabled:opacity-40 flex-1 md:flex-none"><Undo2 className="w-3.5 h-3.5" /> Undo [W]</button>
+            <button type="button" onClick={restart} className="cm-btn text-xs py-2.5 px-4 flex-1 md:flex-none"><RotateCcw className="w-3.5 h-3.5" /> Restart [R]</button>
+          </div>
+          <div className="hidden md:block border-t border-rim/60 pt-3 space-y-1 text-[11px] text-slate-400">
+            <div className="font-bold uppercase tracking-wider text-emerald-300">Controls</div>
+            <div><strong className="text-white">← ↑ → ↓</strong> Slide Tiles</div>
+            <div><strong className="text-white">W</strong> Undo • <strong className="text-white">R</strong> Restart</div>
+            <div><strong className="text-white">F</strong> Fullscreen</div>
+          </div>
+        </aside>
       </div>
     </div>
   );
