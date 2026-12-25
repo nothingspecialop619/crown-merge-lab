@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://crown-merge-lab.vercel.app/sitemap.xml
